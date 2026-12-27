@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function game(c) { return get(/databases/$(database)/documents/matches/$(c)).data; }
+    function score(c, u) { return get(/databases/$(database)/documents/matches/$(c)/scores/$(u)).data.score; }
+
+    match /matches/{c} {
+      allow get: if signed();
+      allow create: if signed() && request.resource.data.keys().hasOnly(['topic','p1','p2'])
+        && request.resource.data.p1 == request.auth.uid && request.resource.data.p2 == '';
+      allow update: if signed() && resource.data.p2 == '' && resource.data.p1 != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['p2'])
+        && request.resource.data.p2 == request.auth.uid;
+
+      match /scores/{u} {
+        allow read: if signed();
+        allow create: if signed() && u == request.auth.uid
+          && (game(c).p1 == u || game(c).p2 == u)
+          && game(c).p1 != game(c).p2
+          && request.resource.data.keys().hasOnly(['name','score','words','sec','lang'])
+          && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 20
+          && request.resource.data.score is int
+          && request.resource.data.score >= 0 && request.resource.data.score <= 95
+          && request.resource.data.words is int && request.resource.data.words >= 25
+          && request.resource.data.sec is int && request.resource.data.sec >= 20 && request.resource.data.sec <= 65
+          && request.resource.data.lang is string && request.resource.data.lang.size() <= 10;
+        allow delete: if signed() && u == request.auth.uid;
+      }
+    }
+
+    match /wins/{c} {
+      allow read: if signed();
+      allow create: if signed() && request.resource.data.keys().hasOnly(['uid','name','at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.at == request.time
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 20
+        && game(c).p1 != game(c).p2
+        && (game(c).p1 == request.auth.uid || game(c).p2 == request.auth.uid)
+        && score(c, request.auth.uid) > score(c, game(c).p1 == request.auth.uid ? game(c).p2 : game(c).p1);
+      allow delete: if signed() && resource.data.uid == request.auth.uid;
+    }
+  }
+}
