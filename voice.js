@@ -1,26 +1,16 @@
 /* قياس الصوت الفعلي من المايك: نسبة الكلام، تغيّر النبرة (شدة الصوت)، والسكتات */
 window.VoiceMeter=(()=>{
- let ctx,timer,db=[],analyserNode=null,timeBuf=null,ownStream=null;
- async function start(stream){
+ let ctx,timer,db=[],analyserNode=null,timeBuf=null;
+ function start(stream){
   db=[];analyserNode=null;timeBuf=null;
-  let targetStream=stream;
-  const hasAudio=!!(targetStream&&targetStream.getAudioTracks&&targetStream.getAudioTracks().length);
-  if(!hasAudio && navigator.mediaDevices && navigator.mediaDevices.getUserMedia){
-   try{
-    ownStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
-    targetStream=ownStream;
-   }catch(e){
-    ownStream=null;
-   }
-  }
-  if(!targetStream||!targetStream.getAudioTracks||!targetStream.getAudioTracks().length)return;
+  if(!stream||!stream.getAudioTracks||!stream.getAudioTracks().length)return;
   try{
    const AC=window.AudioContext||window.webkitAudioContext;
    ctx=new AC();
-   if(ctx.state==='suspended'&&typeof ctx.resume==='function')await ctx.resume();
+   if(ctx.state==='suspended'&&typeof ctx.resume==='function')ctx.resume();
    const an=ctx.createAnalyser();
    an.fftSize=2048;
-   ctx.createMediaStreamSource(targetStream).connect(an);
+   ctx.createMediaStreamSource(stream).connect(an);
    analyserNode=an;
    timeBuf=new Float32Array(an.fftSize);
    const buf=new Float32Array(an.fftSize);
@@ -46,7 +36,7 @@ window.VoiceMeter=(()=>{
  function analyze(d){
   if(!Array.isArray(d)||d.length<50)return null;
   const floor=[...d].sort((a,b)=>a-b)[Math.floor(d.length*.1)],th=clamp(floor+10,-55,-35);
-  const voiced=d.filter(v=>v>th);if(voiced.length<30)return null;
+  const voiced=d.filter(v=>v>th);if(voiced.length<30)return null; /* أقل من 3 ثوانٍ كلام */
   const mean=voiced.reduce((a,b)=>a+b,0)/voiced.length;
   const sd=Math.sqrt(voiced.reduce((a,b)=>a+(b-mean)**2,0)/voiced.length);
   let run=0,pauses=0;for(const v of d){run=v>th?0:run+1;if(run===25)pauses++}
@@ -56,7 +46,6 @@ window.VoiceMeter=(()=>{
  function stop(){
   clearInterval(timer);timer=null;
   analyserNode=null;timeBuf=null;
-  if(ownStream){try{ownStream.getTracks().forEach(t=>t.stop())}catch(e){}ownStream=null;}
   if(ctx){try{ctx.close()}catch(e){}ctx=null}
   return analyze(db);
  }
